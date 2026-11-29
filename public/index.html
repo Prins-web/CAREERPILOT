@@ -380,7 +380,7 @@ const state = {
 
 // ---------------- Backend API helper ----------------
 // All calls go to our own Express server (server.js), which holds the
-// ANTHROPIC_API_KEY and talks to Claude. The browser never sees the key.
+// GROQ_API_KEY and talks to the Groq API. The browser never sees the key.
 async function callBackend(endpoint, payload) {
   const response = await fetch("/api/generate/" + endpoint, {
     method: "POST",

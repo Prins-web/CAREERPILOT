@@ -5,11 +5,12 @@ const path = require('path');
 
 const app = express();
 const PORT = process.env.PORT || 3001;
-const ANTHROPIC_API_KEY = process.env.ANTHROPIC_API_KEY;
+// Accept the old ANTHROPIC_API_KEY name for backwards compatibility, but this app uses Groq.
+const GROQ_API_KEY = process.env.GROQ_API_KEY || process.env.ANTHROPIC_API_KEY;
 const MODEL = 'openai/gpt-oss-120b';
 
-if (!ANTHROPIC_API_KEY) {
-  console.warn('\n⚠️  API key is not set. Add it to a .env file. API calls will fail until then.\n');
+if (!GROQ_API_KEY) {
+  console.warn('\n⚠️  API key is not set. Add GROQ_API_KEY to a .env file. API calls will fail until then.\n');
 }
 
 app.use(cors());
@@ -17,16 +18,22 @@ app.use(express.json({ limit: '1mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
 // ---------------- Groq helper (OpenAI-compatible) ----------------
-async function callClaude(system, user) {
+async function callGroq(system, user) {
+  if (!GROQ_API_KEY) throw new Error('GROQ_API_KEY is not configured. Add it to .env and restart the server.');
+
   const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'Authorization': `Bearer ${ANTHROPIC_API_KEY}`
+      'Authorization': `Bearer ${GROQ_API_KEY}`
     },
     body: JSON.stringify({
       model: MODEL,
-      max_tokens: 4000,
+      max_tokens: 8000,
+      // gpt-oss is a reasoning model: keep thinking short so the JSON answer isn't truncated.
+      reasoning_effort: 'low',
+      // Force valid JSON output (Groq supports json_object mode for this model).
+      response_format: { type: 'json_object' },
       messages: [
         { role: 'system', content: system },
         { role: 'user', content: user }
@@ -40,13 +47,23 @@ async function callClaude(system, user) {
   }
 
   const data = await response.json();
-  return data.choices[0].message.content;
+  const choice = data.choices && data.choices[0];
+  const content = choice && choice.message && choice.message.content;
+  if (!content || !content.trim()) {
+    const reason = choice && choice.finish_reason ? ` (finish_reason: ${choice.finish_reason})` : '';
+    throw new Error(`Groq returned an empty response${reason}. Try again.`);
+  }
+  return content;
 }
 
 function parseJSON(text) {
-  let clean = text.trim().replace(/^```json/i, '').replace(/^```/, '').replace(/```$/, '').trim();
-  const firstBrace = clean.search(/[\{\[]/);
-  if (firstBrace > 0) clean = clean.slice(firstBrace);
+  let clean = text.trim().replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();
+  const first = clean.search(/[\{\[]/);
+  const lastBrace = clean.lastIndexOf('}');
+  const lastBracket = clean.lastIndexOf(']');
+  const last = Math.max(lastBrace, lastBracket);
+  if (first > 0) clean = clean.slice(first);
+  if (last > 0 && last < clean.length - 1) clean = clean.slice(0, last + 1);
   return JSON.parse(clean);
 }
 
@@ -55,7 +72,7 @@ function profileSummary(profile) {
 }
 
 function requireProfile(req, res) {
-  const { profile } = req.body;
+  const { profile } = req.body || {};
   if (!profile || !profile.education || !profile.skills || !profile.goal) {
     res.status(400).json({ error: 'Missing required profile fields: education, skills, and goal are required.' });
     return null;
@@ -65,7 +82,7 @@ function requireProfile(req, res) {
 
 async function handleGeneration(res, system, user) {
   try {
-    const text = await callClaude(system, user);
+    const text = await callGroq(system, user);
     const parsed = parseJSON(text);
     res.json(parsed);
   } catch (e) {
@@ -130,7 +147,7 @@ score is 0-100. Provide 3-5 strengths, 3-5 improvements, and rewrite 2-4 of the 
 });
 
 app.get('/api/health', (req, res) => {
-  res.json({ ok: true, keyConfigured: Boolean(ANTHROPIC_API_KEY) });
+  res.json({ ok: true, provider: 'groq', model: MODEL, keyConfigured: Boolean(GROQ_API_KEY) });
 });
 
 app.listen(PORT, () => {
