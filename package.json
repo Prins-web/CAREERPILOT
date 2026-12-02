@@ -1,14 +1,15 @@
+
 {
   "name": "careerpilot-ai",
   "version": "1.0.0",
-  "description": "CareerPilot AI - personalized career roadmap, skills, interview prep, resume review and opportunities, powered by Claude.",
+  "description": "CareerPilot AI - personalized career guidance powered by Groq",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=20"
   },
   "dependencies": {
     "cors": "^2.8.5",
